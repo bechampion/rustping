@@ -46,8 +46,9 @@ fn glyph(ms: Option<f64>) -> char {
     }
 }
 
-fn ping(host: &str) -> Option<f64> {
-    let o = Command::new("ping").args(["-c", "1", "-W", "1", host]).output().ok()?;
+fn ping(host: &str, wait: f64) -> Option<f64> {
+    let w = format!("{:.2}", wait);
+    let o = Command::new("ping").args(["-c", "1", "-W", &w, host]).output().ok()?;
     let s = String::from_utf8_lossy(&o.stdout);
     s.split("time=").nth(1)?.split_whitespace().next()?.parse().ok()
 }
@@ -62,8 +63,19 @@ fn route(host: &str) -> (String, String, String) {
 }
 
 fn main() {
-    let host = std::env::args().nth(1).unwrap_or_else(|| "192.168.0.249".into());
-    let width: usize = std::env::args().nth(2).and_then(|w| w.parse().ok()).unwrap_or(30);
+    let mut host = "192.168.0.249".to_string();
+    let mut width: usize = 30;
+    let mut every = 1.0f64;
+    let mut pos = 0;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-f" | "--fast" => every = 0.2,
+            "-i" => every = args.next().and_then(|v| v.parse().ok()).unwrap_or(1.0f64).max(0.05),
+            _ => { if pos == 0 { host = a } else if let Ok(w) = a.parse() { width = w }; pos += 1; }
+        }
+    }
+    let wait = every.max(0.3).min(1.0);
     let mut hist: Vec<Option<f64>> = Vec::new();
     let (mut sent, mut lost) = (0u32, 0u32);
     let (mut mn, mut mx, mut sum, mut got) = (f64::MAX, 0.0f64, 0.0f64, 0u32);
@@ -75,7 +87,7 @@ fn main() {
     print!("{}", "\n".repeat(N - 1));
     loop {
         let t0 = Instant::now();
-        let r = ping(&host);
+        let r = ping(&host, wait);
         sent += 1;
         match r {
             None => lost += 1,
@@ -86,7 +98,7 @@ fn main() {
             }
         }
         if r.is_none() { prev = None; }
-        if sent % 10 == 0 { rt = route(&host); }
+        if sent % 20 == 0 { rt = route(&host); }
         hist.insert(0, r);
         hist.truncate(width);
 
@@ -109,7 +121,7 @@ fn main() {
         let (avg, mnv) = if got > 0 { (sum / got as f64, mn) } else { (0.0, 0.0) };
         let l4 = format!("{LAB}min/avg/max{RST} {TXT}{:.0}/{:.0}/{:.0} ms{RST}  {LAB}jitter{RST} {TXT}{:.1}{RST}  {LAB}loss{RST} {TXT}{:.1}% ({}/{}){RST}", mnv, avg, mx, jit, 100.0 * lost as f64 / sent as f64, lost, sent);
         let up = started.elapsed().as_secs();
-        let l5 = format!("{DIM}myping v{}  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · █ red = lost · newest left{RST}", VER, up / 60, up % 60);
+        let l5 = format!("{DIM}myping v{} every {}s  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · █ red = lost · newest left{RST}", VER, every, up / 60, up % 60);
 
         print!("\x1b[{}A\r", N - 1);
         for (i, l) in [l1, l1b, l2, l3, l4, l5].iter().enumerate() {
@@ -117,6 +129,7 @@ fn main() {
         }
         std::io::stdout().flush().ok();
         let el = t0.elapsed();
-        if el < Duration::from_secs(1) { std::thread::sleep(Duration::from_secs(1) - el); }
+        let iv = Duration::from_secs_f64(every);
+        if el < iv { std::thread::sleep(iv - el); }
     }
 }
