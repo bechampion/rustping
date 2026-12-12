@@ -30,7 +30,7 @@ fn col(ms: Option<f64>, i: usize, n: usize) -> String {
 
 // shade texture by latency band
 fn shade(ms: Option<f64>) -> char {
-    match ms { None => '╳', Some(m) if m < 20.0 => '░', Some(m) if m < 60.0 => '▒', Some(_) => '▓' }
+    match ms { None => '▚', Some(m) if m < 20.0 => '░', Some(m) if m < 60.0 => '▒', Some(_) => '▓' }
 }
 
 fn glyph(ms: Option<f64>) -> char {
@@ -109,7 +109,7 @@ fn main() {
         let (avg, mnv) = if got > 0 { (sum / got as f64, mn) } else { (0.0, 0.0) };
         let l4 = format!("{LAB}min/avg/max{RST} {TXT}{:.0}/{:.0}/{:.0} ms{RST}  {LAB}jitter{RST} {TXT}{:.1}{RST}  {LAB}loss{RST} {TXT}{:.1}% ({}/{}){RST}", mnv, avg, mx, jit, 100.0 * lost as f64 / sent as f64, lost, sent);
         let up = started.elapsed().as_secs();
-        let l5 = format!("{DIM}myping v{}  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · ▒ lost · newest left{RST}", VER, up / 60, up % 60);
+        let l5 = format!("{DIM}myping v{}  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · ▚ lost · newest left{RST}", VER, up / 60, up % 60);
 
         print!("\x1b[{}A\r", N - 1);
         for (i, l) in [l1, l1b, l2, l3, l4, l5].iter().enumerate() {
