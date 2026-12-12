@@ -2,9 +2,15 @@ use std::io::Write;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+const VER: &str = env!("CARGO_PKG_VERSION");
+const DIM: &str = "\x1b[38;2;88;91;112m";
+const TXT: &str = "\x1b[38;2;205;214;244m";
+const LAB: &str = "\x1b[38;2;137;180;250m";
+const RST: &str = "\x1b[0m";
+
 fn colour(ms: Option<f64>) -> &'static str {
     match ms {
-        None => "\x1b[38;2;243;139;168m", // red: lost
+        None => "\x1b[38;2;243;139;168m",
         Some(m) if m < 20.0 => "\x1b[38;2;166;227;161m",
         Some(m) if m < 60.0 => "\x1b[38;2;249;226;175m",
         Some(m) if m < 150.0 => "\x1b[38;2;250;179;135m",
@@ -12,37 +18,83 @@ fn colour(ms: Option<f64>) -> &'static str {
     }
 }
 
+// block height grows with latency (log-ish scale)
+fn glyph(ms: Option<f64>) -> char {
+    const G: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    match ms {
+        None => '▒',
+        Some(m) => {
+            let i = if m < 5.0 { 0 } else if m < 10.0 { 1 } else if m < 20.0 { 2 }
+                else if m < 40.0 { 3 } else if m < 80.0 { 4 } else if m < 160.0 { 5 }
+                else if m < 320.0 { 6 } else { 7 };
+            G[i]
+        }
+    }
+}
+
 fn ping(host: &str) -> Option<f64> {
     let o = Command::new("ping").args(["-c", "1", "-W", "1", host]).output().ok()?;
     let s = String::from_utf8_lossy(&o.stdout);
-    let t = s.split("time=").nth(1)?;
-    t.split_whitespace().next()?.parse().ok()
+    s.split("time=").nth(1)?.split_whitespace().next()?.parse().ok()
+}
+
+// (iface, src ip, gateway)
+fn route(host: &str) -> (String, String, String) {
+    let o = Command::new("ip").args(["-o", "route", "get", host]).output().ok();
+    let s = o.map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    let t: Vec<&str> = s.split_whitespace().collect();
+    let f = |k: &str| t.iter().position(|x| *x == k).and_then(|i| t.get(i + 1)).map(|x| x.to_string());
+    (f("dev").unwrap_or("?".into()), f("src").unwrap_or("?".into()), f("via").unwrap_or("direct".into()))
 }
 
 fn main() {
     let host = std::env::args().nth(1).unwrap_or_else(|| "192.168.0.249".into());
-    let width: usize = std::env::args().nth(2).and_then(|w| w.parse().ok()).unwrap_or(40);
+    let width: usize = std::env::args().nth(2).and_then(|w| w.parse().ok()).unwrap_or(30);
     let mut hist: Vec<Option<f64>> = Vec::new();
     let (mut sent, mut lost) = (0u32, 0u32);
+    let (mut mn, mut mx, mut sum, mut got) = (f64::MAX, 0.0f64, 0.0f64, 0u32);
+    let mut prev: Option<f64> = None;
+    let mut jit = 0.0f64;
+    let started = Instant::now();
+    let mut rt = route(&host);
+    const N: usize = 5;
+    print!("{}", "\n".repeat(N - 1));
     loop {
         let t0 = Instant::now();
         let r = ping(&host);
         sent += 1;
-        if r.is_none() { lost += 1; }
+        match r {
+            None => lost += 1,
+            Some(m) => {
+                got += 1; sum += m; mn = mn.min(m); mx = mx.max(m);
+                if let Some(p) = prev { jit += ((m - p).abs() - jit) / 16.0; }
+                prev = Some(m);
+            }
+        }
+        if r.is_none() { prev = None; }
+        if sent % 10 == 0 { rt = route(&host); }
         hist.push(r);
         if hist.len() > width { hist.remove(0); }
-        let mut line = String::from("\r\x1b[K");
-        for h in &hist {
-            line += colour(*h);
-            line += if h.is_some() { "█" } else { "▒" };
+
+        // line 1: textured, separated blocks: empty slots as dotted cells
+        let mut l1 = format!("{DIM}▕{RST}");
+        for _ in 0..(width - hist.len()) { l1 += &format!("{DIM}·╎{RST}"); }
+        for h in &hist { l1 += &format!("{}{}{DIM}╎{RST}", colour(*h), glyph(*h)); }
+        l1 += &format!("{DIM}▏{RST}");
+        let now = match r { Some(m) => format!("{:.0} ms", m), None => "lost".into() };
+        l1 += &format!(" {}{}{RST}", colour(r), now);
+
+        let l2 = format!("{DIM}{}{RST}", "─".repeat(width * 2 + 2));
+        let l3 = format!("{LAB}target{RST} {TXT}{}{RST}  {LAB}if{RST} {TXT}{}{RST}  {LAB}src{RST} {TXT}{}{RST}  {LAB}via{RST} {TXT}{}{RST}", host, rt.0, rt.1, rt.2);
+        let (avg, mnv) = if got > 0 { (sum / got as f64, mn) } else { (0.0, 0.0) };
+        let l4 = format!("{LAB}min/avg/max{RST} {TXT}{:.0}/{:.0}/{:.0} ms{RST}  {LAB}jitter{RST} {TXT}{:.1}{RST}  {LAB}loss{RST} {TXT}{:.1}% ({}/{}){RST}", mnv, avg, mx, jit, 100.0 * lost as f64 / sent as f64, lost, sent);
+        let up = started.elapsed().as_secs();
+        let l5 = format!("{DIM}myping v{}  up {}m{:02}s  <20 green · <60 yellow · <150 orange · else red · ▒ lost{RST}", VER, up / 60, up % 60);
+
+        print!("\x1b[{}A\r", N - 1);
+        for (i, l) in [l1, l2, l3, l4, l5].iter().enumerate() {
+            print!("\x1b[K{}{}", l, if i < N - 1 { "\n" } else { "" });
         }
-        line += "\x1b[0m ";
-        match r {
-            Some(m) => line += &format!("{:.0} ms", m),
-            None => line += "lost",
-        }
-        line += &format!("  {:.0}% loss ({}/{})", 100.0 * lost as f64 / sent as f64, lost, sent);
-        print!("{}", line);
         std::io::stdout().flush().ok();
         let el = t0.elapsed();
         if el < Duration::from_secs(1) { std::thread::sleep(Duration::from_secs(1) - el); }
