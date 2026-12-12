@@ -62,9 +62,16 @@ fn route(host: &str) -> (String, String, String) {
     (f("dev").unwrap_or("?".into()), f("src").unwrap_or("?".into()), f("via").unwrap_or("direct".into()))
 }
 
+fn cols() -> usize {
+    Command::new("sh").args(["-c", "stty size </dev/tty 2>/dev/null"]).output().ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().nth(1).and_then(|c| c.parse().ok()))
+        .or_else(|| std::env::var("COLUMNS").ok().and_then(|c| c.parse().ok()))
+        .unwrap_or(80)
+}
+
 fn main() {
     let mut host = "192.168.0.249".to_string();
-    let mut width: usize = 30;
+    let mut width: usize = 0; // 0 = auto (fill terminal)
     let mut every = 1.0f64;
     let mut pos = 0;
     let mut args = std::env::args().skip(1);
@@ -75,6 +82,7 @@ fn main() {
             _ => { if pos == 0 { host = a } else if let Ok(w) = a.parse() { width = w }; pos += 1; }
         }
     }
+    let auto = width == 0;
     let wait = every.max(0.3).min(1.0);
     let mut hist: Vec<Option<f64>> = Vec::new();
     let (mut sent, mut lost) = (0u32, 0u32);
@@ -87,6 +95,8 @@ fn main() {
     print!("{}", "\n".repeat(N - 1));
     loop {
         let t0 = Instant::now();
+        let tc = cols();
+        if auto { width = (tc.saturating_sub(12) / 2).max(5); }
         let r = ping(&host, wait);
         sent += 1;
         match r {
@@ -116,12 +126,13 @@ fn main() {
         let now = match r { Some(m) => format!("{:.0} ms", m), None => "lost".into() };
         l1 += &format!(" {}{}{RST}", col(r, 0, width), now);
 
-        let l2 = format!("{DIM}{}{RST}", "─".repeat(width * 2 + 2));
+        let l2 = format!("{DIM}{}{RST}", "─".repeat(tc));
         let l3 = format!("{LAB}target{RST} {TXT}{}{RST}  {LAB}if{RST} {TXT}{}{RST}  {LAB}src{RST} {TXT}{}{RST}  {LAB}via{RST} {TXT}{}{RST}", host, rt.0, rt.1, rt.2);
         let (avg, mnv) = if got > 0 { (sum / got as f64, mn) } else { (0.0, 0.0) };
         let l4 = format!("{LAB}min/avg/max{RST} {TXT}{:.0}/{:.0}/{:.0} ms{RST}  {LAB}jitter{RST} {TXT}{:.1}{RST}  {LAB}loss{RST} {TXT}{:.1}% ({}/{}){RST}", mnv, avg, mx, jit, 100.0 * lost as f64 / sent as f64, lost, sent);
         let up = started.elapsed().as_secs();
-        let l5 = format!("{DIM}myping v{} every {}s  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · █ red = lost · newest left{RST}", VER, every, up / 60, up % 60);
+        let t5: String = format!("myping v{} every {}s  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · █ red = lost · newest left", VER, every, up / 60, up % 60).chars().take(tc.saturating_sub(1)).collect();
+        let l5 = format!("{DIM}{}{RST}", t5);
 
         print!("\x1b[{}A\r", N - 1);
         for (i, l) in [l1, l1b, l2, l3, l4, l5].iter().enumerate() {
