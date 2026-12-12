@@ -5,16 +5,17 @@ use std::time::{Duration, Instant};
 const VER: &str = env!("CARGO_PKG_VERSION");
 const DIM: &str = "\x1b[38;2;88;91;112m";
 const TXT: &str = "\x1b[38;2;205;214;244m";
-const LAB: &str = "\x1b[38;2;137;180;250m";
+const LAB: &str = "\x1b[38;2;203;166;247m";
 const RST: &str = "\x1b[0m";
 
 fn colour(ms: Option<f64>) -> &'static str {
     match ms {
         None => "\x1b[38;2;243;139;168m",
-        Some(m) if m < 20.0 => "\x1b[38;2;166;227;161m",
-        Some(m) if m < 60.0 => "\x1b[38;2;249;226;175m",
-        Some(m) if m < 150.0 => "\x1b[38;2;250;179;135m",
-        Some(_) => "\x1b[38;2;235;160;172m",
+        Some(m) if m < 5.0 => "\x1b[38;2;148;226;213m",   // teal
+        Some(m) if m < 20.0 => "\x1b[38;2;166;227;161m",  // green
+        Some(m) if m < 60.0 => "\x1b[38;2;249;226;175m",  // yellow
+        Some(m) if m < 150.0 => "\x1b[38;2;250;179;135m", // peach
+        Some(_) => "\x1b[38;2;243;139;168m",              // red
     }
 }
 
@@ -73,13 +74,13 @@ fn main() {
         }
         if r.is_none() { prev = None; }
         if sent % 10 == 0 { rt = route(&host); }
-        hist.push(r);
-        if hist.len() > width { hist.remove(0); }
+        hist.insert(0, r);
+        hist.truncate(width);
 
         // line 1: textured, separated blocks: empty slots as dotted cells
         let mut l1 = format!("{DIM}▕{RST}");
-        for _ in 0..(width - hist.len()) { l1 += &format!("{DIM}·╎{RST}"); }
         for h in &hist { l1 += &format!("{}{}{DIM}╎{RST}", colour(*h), glyph(*h)); }
+        for _ in 0..(width - hist.len()) { l1 += &format!("{DIM}·╎{RST}"); }
         l1 += &format!("{DIM}▏{RST}");
         let now = match r { Some(m) => format!("{:.0} ms", m), None => "lost".into() };
         l1 += &format!(" {}{}{RST}", colour(r), now);
@@ -89,7 +90,7 @@ fn main() {
         let (avg, mnv) = if got > 0 { (sum / got as f64, mn) } else { (0.0, 0.0) };
         let l4 = format!("{LAB}min/avg/max{RST} {TXT}{:.0}/{:.0}/{:.0} ms{RST}  {LAB}jitter{RST} {TXT}{:.1}{RST}  {LAB}loss{RST} {TXT}{:.1}% ({}/{}){RST}", mnv, avg, mx, jit, 100.0 * lost as f64 / sent as f64, lost, sent);
         let up = started.elapsed().as_secs();
-        let l5 = format!("{DIM}myping v{}  up {}m{:02}s  <20 green · <60 yellow · <150 orange · else red · ▒ lost{RST}", VER, up / 60, up % 60);
+        let l5 = format!("{DIM}myping v{}  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · ▒ lost · newest left{RST}", VER, up / 60, up % 60);
 
         print!("\x1b[{}A\r", N - 1);
         for (i, l) in [l1, l2, l3, l4, l5].iter().enumerate() {
