@@ -10,12 +10,12 @@ const RST: &str = "\x1b[0m";
 
 fn rgb(ms: Option<f64>) -> (u8, u8, u8) {
     match ms {
-        None => (243, 139, 168),
-        Some(m) if m < 5.0 => (148, 226, 213),   // teal
-        Some(m) if m < 20.0 => (166, 227, 161),  // green
-        Some(m) if m < 60.0 => (249, 226, 175),  // yellow
-        Some(m) if m < 150.0 => (250, 179, 135), // peach
-        Some(_) => (243, 139, 168),              // red
+        None => (255, 70, 110),
+        Some(m) if m < 5.0 => (60, 255, 225),   // teal
+        Some(m) if m < 20.0 => (90, 255, 120),  // green
+        Some(m) if m < 60.0 => (255, 230, 60),  // yellow
+        Some(m) if m < 150.0 => (255, 140, 40), // peach
+        Some(_) => (255, 70, 110),              // red
     }
 }
 
@@ -23,14 +23,14 @@ fn rgb(ms: Option<f64>) -> (u8, u8, u8) {
 // fade towards the dark base colour with age (i = 0 newest)
 fn col(ms: Option<f64>, i: usize, n: usize) -> String {
     let (r, g, b) = rgb(ms);
-    let k = 1.0 - 0.65 * (i as f64 / n.max(1) as f64);
+    let k = 1.0 - 0.4 * (i as f64 / n.max(1) as f64);
     let m = |c: u8, base: f64| (base + (c as f64 - base) * k) as u8;
     format!("\x1b[38;2;{};{};{}m", m(r, 30.0), m(g, 30.0), m(b, 46.0))
 }
 
 // shade texture by latency band
 fn shade(ms: Option<f64>) -> char {
-    match ms { None => '▓', Some(m) if m < 20.0 => '░', Some(m) if m < 60.0 => '▒', Some(_) => '▓' }
+    match ms { None => '⣿', Some(m) if m < 5.0 => '⣀', Some(m) if m < 20.0 => '⣤', Some(m) if m < 60.0 => '⣶', Some(_) => '⣿' }
 }
 
 fn glyph(ms: Option<f64>) -> char {
