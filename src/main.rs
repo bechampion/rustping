@@ -96,7 +96,10 @@ fn main() {
     loop {
         let t0 = Instant::now();
         let tc = cols();
-        if auto { width = (tc.saturating_sub(12) / 2).max(5); }
+        let up = started.elapsed().as_secs();
+        let t5: String = format!("myping v{} every {}s  up {:>2}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · █ red = lost · newest left", VER, every, up / 60, up % 60);
+        let full = t5.chars().count().min(tc.saturating_sub(1));
+        if auto { width = (full.saturating_sub(2) / 2).max(5); }
         let r = ping(&host, wait);
         sent += 1;
         match r {
@@ -126,12 +129,11 @@ fn main() {
         let now = match r { Some(m) => format!("{:.0} ms", m), None => "lost".into() };
         l1 += &format!(" {}{}{RST}", col(r, 0, width), now);
 
-        let l2 = format!("{DIM}{}{RST}", "─".repeat(tc));
+        let l2 = format!("{DIM}{}{RST}", "─".repeat(full));
         let l3 = format!("{LAB}target{RST} {TXT}{}{RST}  {LAB}if{RST} {TXT}{}{RST}  {LAB}src{RST} {TXT}{}{RST}  {LAB}via{RST} {TXT}{}{RST}", host, rt.0, rt.1, rt.2);
         let (avg, mnv) = if got > 0 { (sum / got as f64, mn) } else { (0.0, 0.0) };
         let l4 = format!("{LAB}min/avg/max{RST} {TXT}{:.0}/{:.0}/{:.0} ms{RST}  {LAB}jitter{RST} {TXT}{:.1}{RST}  {LAB}loss{RST} {TXT}{:.1}% ({}/{}){RST}", mnv, avg, mx, jit, 100.0 * lost as f64 / sent as f64, lost, sent);
-        let up = started.elapsed().as_secs();
-        let t5: String = format!("myping v{} every {}s  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · █ red = lost · newest left", VER, every, up / 60, up % 60).chars().take(tc.saturating_sub(1)).collect();
+        let t5: String = t5.chars().take(full).collect();
         let l5 = format!("{DIM}{}{RST}", t5);
 
         print!("\x1b[{}A\r", N - 1);
