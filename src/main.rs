@@ -8,18 +8,31 @@ const TXT: &str = "\x1b[38;2;205;214;244m";
 const LAB: &str = "\x1b[38;2;203;166;247m";
 const RST: &str = "\x1b[0m";
 
-fn colour(ms: Option<f64>) -> &'static str {
+fn rgb(ms: Option<f64>) -> (u8, u8, u8) {
     match ms {
-        None => "\x1b[38;2;243;139;168m",
-        Some(m) if m < 5.0 => "\x1b[38;2;148;226;213m",   // teal
-        Some(m) if m < 20.0 => "\x1b[38;2;166;227;161m",  // green
-        Some(m) if m < 60.0 => "\x1b[38;2;249;226;175m",  // yellow
-        Some(m) if m < 150.0 => "\x1b[38;2;250;179;135m", // peach
-        Some(_) => "\x1b[38;2;243;139;168m",              // red
+        None => (243, 139, 168),
+        Some(m) if m < 5.0 => (148, 226, 213),   // teal
+        Some(m) if m < 20.0 => (166, 227, 161),  // green
+        Some(m) if m < 60.0 => (249, 226, 175),  // yellow
+        Some(m) if m < 150.0 => (250, 179, 135), // peach
+        Some(_) => (243, 139, 168),              // red
     }
 }
 
 // block height grows with latency (log-ish scale)
+// fade towards the dark base colour with age (i = 0 newest)
+fn col(ms: Option<f64>, i: usize, n: usize) -> String {
+    let (r, g, b) = rgb(ms);
+    let k = 1.0 - 0.65 * (i as f64 / n.max(1) as f64);
+    let m = |c: u8, base: f64| (base + (c as f64 - base) * k) as u8;
+    format!("\x1b[38;2;{};{};{}m", m(r, 30.0), m(g, 30.0), m(b, 46.0))
+}
+
+// shade texture by latency band
+fn shade(ms: Option<f64>) -> char {
+    match ms { None => '╳', Some(m) if m < 20.0 => '░', Some(m) if m < 60.0 => '▒', Some(_) => '▓' }
+}
+
 fn glyph(ms: Option<f64>) -> char {
     const G: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     match ms {
@@ -58,7 +71,7 @@ fn main() {
     let mut jit = 0.0f64;
     let started = Instant::now();
     let mut rt = route(&host);
-    const N: usize = 5;
+    const N: usize = 6;
     print!("{}", "\n".repeat(N - 1));
     loop {
         let t0 = Instant::now();
@@ -79,11 +92,17 @@ fn main() {
 
         // line 1: textured, separated blocks: empty slots as dotted cells
         let mut l1 = format!("{DIM}▕{RST}");
-        for h in &hist { l1 += &format!("{}{}{DIM}╎{RST}", colour(*h), glyph(*h)); }
-        for _ in 0..(width - hist.len()) { l1 += &format!("{DIM}·╎{RST}"); }
+        let mut l1b = format!("{DIM}▕{RST}");
+        for (i, h) in hist.iter().enumerate() {
+            let c = col(*h, i, width);
+            l1 += &format!("{}{}{DIM}╎{RST}", c, glyph(*h));
+            l1b += &format!("{}{}{DIM}╎{RST}", c, shade(*h));
+        }
+        for _ in 0..(width - hist.len()) { l1 += &format!("{DIM}·╎{RST}"); l1b += &format!("{DIM}┈╎{RST}"); }
+        l1b += &format!("{DIM}▏{RST}");
         l1 += &format!("{DIM}▏{RST}");
         let now = match r { Some(m) => format!("{:.0} ms", m), None => "lost".into() };
-        l1 += &format!(" {}{}{RST}", colour(r), now);
+        l1 += &format!(" {}{}{RST}", col(r, 0, width), now);
 
         let l2 = format!("{DIM}{}{RST}", "─".repeat(width * 2 + 2));
         let l3 = format!("{LAB}target{RST} {TXT}{}{RST}  {LAB}if{RST} {TXT}{}{RST}  {LAB}src{RST} {TXT}{}{RST}  {LAB}via{RST} {TXT}{}{RST}", host, rt.0, rt.1, rt.2);
@@ -93,7 +112,7 @@ fn main() {
         let l5 = format!("{DIM}myping v{}  up {}m{:02}s  <5 teal · <20 green · <60 yellow · <150 peach · else red · ▒ lost · newest left{RST}", VER, up / 60, up % 60);
 
         print!("\x1b[{}A\r", N - 1);
-        for (i, l) in [l1, l2, l3, l4, l5].iter().enumerate() {
+        for (i, l) in [l1, l1b, l2, l3, l4, l5].iter().enumerate() {
             print!("\x1b[K{}{}", l, if i < N - 1 { "\n" } else { "" });
         }
         std::io::stdout().flush().ok();
